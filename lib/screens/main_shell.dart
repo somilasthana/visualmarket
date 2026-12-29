@@ -70,7 +70,7 @@ class _MainShellState extends State<MainShell> {
           const NavigationDestination(
             icon: Icon(Icons.notifications_outlined),
             selectedIcon: Icon(Icons.notifications, color: AppColors.navy),
-            label: 'Notifications',
+            label: 'Notify',
           ),
           NavigationDestination(
             icon: _ProfileGlyph(email: widget.userEmail, selected: false),

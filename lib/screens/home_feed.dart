@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../models/feed_post.dart';
+import '../services/posts_repository.dart';
 import '../theme/app_theme.dart';
 import '../widgets/brand_mark.dart';
+import '../widgets/post_image.dart';
 import 'image_viewer_screen.dart';
 
 class HomeFeed extends StatefulWidget {
-  const HomeFeed({super.key});
+  const HomeFeed({super.key, this.repository});
+
+  final PostsRepository? repository;
 
   @override
   State<HomeFeed> createState() => _HomeFeedState();
@@ -15,6 +19,14 @@ class HomeFeed extends StatefulWidget {
 
 class _HomeFeedState extends State<HomeFeed> {
   String _filter = 'Latest';
+  late final PostsRepository _repository =
+      widget.repository ?? PostsRepository();
+
+  static const _filterValues = {
+    'Latest': 'latest',
+    'Popular': 'popular',
+    "Editor's Pick": 'editors_pick',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -59,15 +71,47 @@ class _HomeFeedState extends State<HomeFeed> {
             ),
             const Divider(height: 1, color: AppColors.line),
             Expanded(
-              child: _filter == 'Latest'
-                  ? const _LatestFeed()
-                  : _EmptyFilter(label: _filter),
+              child: StreamBuilder<List<FeedPost>>(
+                stream: _repository.watchPosts(),
+                builder: (context, snapshot) {
+                  if (snapshot.hasError) {
+                    return _FeedMessage(message: _errorMessage(snapshot.error));
+                  }
+                  if (!snapshot.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+
+                  final filterValue = _filterValues[_filter] ?? 'latest';
+                  final posts = snapshot.data!
+                      .where((post) => post.filter == filterValue)
+                      .toList();
+                  if (posts.isEmpty) {
+                    return _EmptyFilter(label: _filter);
+                  }
+
+                  return ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                    itemCount: posts.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 28),
+                    itemBuilder: (context, index) => _PostCard(post: posts[index]),
+                  );
+                },
+              ),
             ),
           ],
         ),
       ),
     );
   }
+}
+
+String _errorMessage(Object? error) {
+  final text = error.toString();
+  if (text.contains('permission-denied') ||
+      text.contains('PERMISSION_DENIED')) {
+    return 'Firestore is blocking post reads. Allow public read on posts.';
+  }
+  return 'Could not load posts from Firebase.';
 }
 
 class _FilterLink extends StatelessWidget {
@@ -104,29 +148,29 @@ class _EmptyFilter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Text(
-        '$label is empty for now',
-        style: GoogleFonts.manrope(
-          color: AppColors.muted,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
+    return _FeedMessage(message: '$label is empty for now');
   }
 }
 
-class _LatestFeed extends StatelessWidget {
-  const _LatestFeed();
+class _FeedMessage extends StatelessWidget {
+  const _FeedMessage({required this.message});
+
+  final String message;
 
   @override
   Widget build(BuildContext context) {
-    final post = SampleFeed.latest;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-      children: [
-        _PostCard(post: post),
-      ],
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: GoogleFonts.manrope(
+            color: AppColors.muted,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -194,7 +238,7 @@ class _PostCard extends StatelessWidget {
             onTap: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => ImageViewerScreen(imageAsset: post.imageAsset),
+                  builder: (_) => ImageViewerScreen(imageUrl: post.imageUrl),
                 ),
               );
             },
@@ -203,8 +247,8 @@ class _PostCard extends StatelessWidget {
                 border: Border.all(color: AppColors.line),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: Image.asset(
-                post.imageAsset,
+              child: PostImage(
+                imageUrl: post.imageUrl,
                 width: double.infinity,
                 fit: BoxFit.fitWidth,
                 alignment: Alignment.topCenter,
