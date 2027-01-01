@@ -8,15 +8,25 @@ class PostsRepository {
 
   final FirebaseFirestore _firestore;
 
+  Query<Map<String, dynamic>> get _postsQuery =>
+      _firestore.collection('posts').orderBy('publishedAt', descending: true);
+
   Stream<List<FeedPost>> watchPosts() {
-    return _firestore
-        .collection('posts')
-        .orderBy('publishedAt', descending: true)
-        .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
-              .map((doc) => FeedPost.fromFirestore(doc.id, doc.data()))
-              .toList(),
-        );
+    return _postsQuery.snapshots().map(_postsFromSnapshot);
+  }
+
+  Future<List<FeedPost>> fetchPosts() async {
+    final snapshot = await _postsQuery.get(
+      const GetOptions(source: Source.server),
+    );
+    return _postsFromSnapshot(snapshot);
+  }
+
+  List<FeedPost> _postsFromSnapshot(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+  ) {
+    return snapshot.docs
+        .map((doc) => FeedPost.fromFirestore(doc.id, doc.data()))
+        .toList();
   }
 }

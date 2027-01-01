@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -21,12 +23,69 @@ class _HomeFeedState extends State<HomeFeed> {
   String _filter = 'Latest';
   late final PostsRepository _repository =
       widget.repository ?? PostsRepository();
+  StreamSubscription<List<FeedPost>>? _postsSub;
+  List<FeedPost>? _posts;
+  Object? _error;
 
   static const _filterValues = {
     'Latest': 'latest',
     'Popular': 'popular',
     "Editor's Pick": 'editors_pick',
   };
+
+  @override
+  void initState() {
+    super.initState();
+    _listenForPosts();
+  }
+
+  @override
+  void dispose() {
+    _postsSub?.cancel();
+    super.dispose();
+  }
+
+  void _listenForPosts() {
+    _postsSub?.cancel();
+    _postsSub = _repository.watchPosts().listen(
+      (posts) {
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _posts = posts;
+          _error = null;
+        });
+      },
+      onError: (Object error) {
+        if (!mounted) {
+          return;
+        }
+        setState(() => _error = error);
+      },
+    );
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final posts = await _repository.fetchPosts();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _posts = posts;
+        _error = null;
+      });
+      _listenForPosts();
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      if (_posts == null) {
+        setState(() => _error = error);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,36 +130,39 @@ class _HomeFeedState extends State<HomeFeed> {
             ),
             const Divider(height: 1, color: AppColors.line),
             Expanded(
-              child: StreamBuilder<List<FeedPost>>(
-                stream: _repository.watchPosts(),
-                builder: (context, snapshot) {
-                  if (snapshot.hasError) {
-                    return _FeedMessage(message: _errorMessage(snapshot.error));
-                  }
-                  if (!snapshot.hasData) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-
-                  final filterValue = _filterValues[_filter] ?? 'latest';
-                  final posts = snapshot.data!
-                      .where((post) => post.filter == filterValue)
-                      .toList();
-                  if (posts.isEmpty) {
-                    return _EmptyFilter(label: _filter);
-                  }
-
-                  return ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                    itemCount: posts.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 28),
-                    itemBuilder: (context, index) => _PostCard(post: posts[index]),
-                  );
-                },
+              child: RefreshIndicator(
+                color: AppColors.navy,
+                backgroundColor: Colors.white,
+                onRefresh: _refresh,
+                child: _buildFeedBody(),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildFeedBody() {
+    if (_error != null && _posts == null) {
+      return _RefreshableMessage(message: _errorMessage(_error));
+    }
+    if (_posts == null) {
+      return const _RefreshableMessage(child: CircularProgressIndicator());
+    }
+
+    final filterValue = _filterValues[_filter] ?? 'latest';
+    final posts = _posts!.where((post) => post.filter == filterValue).toList();
+    if (posts.isEmpty) {
+      return _RefreshableMessage(message: '$_filter is empty for now');
+    }
+
+    return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      itemCount: posts.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 28),
+      itemBuilder: (context, index) => _PostCard(post: posts[index]),
     );
   }
 }
@@ -141,36 +203,36 @@ class _FilterLink extends StatelessWidget {
   }
 }
 
-class _EmptyFilter extends StatelessWidget {
-  const _EmptyFilter({required this.label});
+class _RefreshableMessage extends StatelessWidget {
+  const _RefreshableMessage({this.message, this.child});
 
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return _FeedMessage(message: '$label is empty for now');
-  }
-}
-
-class _FeedMessage extends StatelessWidget {
-  const _FeedMessage({required this.message});
-
-  final String message;
+  final String? message;
+  final Widget? child;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Text(
-          message,
-          textAlign: TextAlign.center,
-          style: GoogleFonts.manrope(
-            color: AppColors.muted,
-            fontWeight: FontWeight.w600,
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [
+        SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.5,
+          child: Center(
+            child:
+                child ??
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Text(
+                    message ?? '',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.manrope(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
